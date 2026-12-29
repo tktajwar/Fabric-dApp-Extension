@@ -40,15 +40,11 @@ function appFor(org, { contract, channel, peer }, port) {
             arguments: args, endorsingOrganizations: [org]
         })));
     }
+
     app.get('/api/assets', async (req, res) => {
-        const { category, status } = req.query;
-        if (category !== undefined && !CATEGORIES.includes(category)) {
-            return res.status(400).json({ error: 'Choose a valid category filter.' });
-        }
-        if (status !== undefined && !STATUSES.includes(status)) {
-            return res.status(400).json({ error: 'Choose a valid status filter.' });
-        }
-        res.json(applyFilters(await read('ListAssets', []), req.query));
+	res.json(await read('ListAssets', [
+            req.query.id || '', req.query.category || '', req.query.status || ''
+	]));
     });
     app.get('/api/assets/:id', async (req, res) => res.json(await read('ReadAsset', [req.params.id])));
     app.get('/api/assets/:id/owner', async (req, res) => {

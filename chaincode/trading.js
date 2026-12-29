@@ -5,6 +5,7 @@ const { KeyEndorsementPolicy } = require('fabric-shim');
 
 const SELLER = 'Org1MSP';
 const BUYER = 'Org2MSP';
+const STATUSES = ['LISTED', 'CANCELLED', 'SETTLED'];
 const CATEGORIES = ['Machinery', 'Electronics', 'RawMaterial'];
 
 function requireTrade(condition, message) {
@@ -64,12 +65,19 @@ class AssetTrading extends Contract {
         await ctx.stub.putState(assetKey(id), Buffer.from(JSON.stringify(asset)));
     }
 
-    async ListAssets(ctx) {
-        const assets = [];
-        for await (const entry of ctx.stub.getStateByRange('asset:', 'asset;')) {
-            assets.push(JSON.parse(entry.value.toString()));
-        }
-        return JSON.stringify(assets);
+    async ListAssets(ctx, id = '', category = '', status = '') {
+	requireTrade(!category || CATEGORIES.includes(category), 'Choose a valid category filter.');
+	requireTrade(!status || STATUSES.includes(status), 'Choose a valid status filter.');
+	const idFilter = id.trim().toUpperCase();
+	const assets = [];
+	for await (const entry of ctx.stub.getStateByRange('asset:', 'asset;')) {
+            const asset = JSON.parse(entry.value.toString());
+            if (idFilter && !asset.id.toUpperCase().includes(idFilter)) continue;
+            if (category && asset.category !== category) continue;
+            if (status && asset.status !== status) continue;
+            assets.push(asset);
+	}
+	return JSON.stringify(assets);
     }
 
     async ReadAsset(ctx, id) {
@@ -79,6 +87,24 @@ class AssetTrading extends Contract {
     async ReadOwner(ctx, id) {
         const asset = await readAsset(ctx, id);
         return JSON.stringify({ id: asset.id, owner: asset.owner });
+    }
+
+    async GetAssetHistory(ctx, id) {
+	await readAsset(ctx, id);
+	const history = [];
+	for await (const entry of ctx.stub.getHistoryForKey(assetKey(id))) {
+            if (entry.isDelete) continue;
+            const asset = JSON.parse(entry.value.toString());
+            history.push({
+		txId: entry.txId,
+		timestamp: new Date(entry.timestamp.seconds.low * 1000).toISOString(),
+		owner: asset.owner,
+		status: asset.status,
+		category: asset.category,
+		cancelReason: asset.cancelReason || ''
+            });
+	}
+	return JSON.stringify(history);
     }
 
     async RecordTerms(ctx, id) {
