@@ -15,6 +15,11 @@ function assetKey(id) {
     return 'asset:' + id;
 }
 
+async function ReadOwner(ctx, id) {
+    const asset = await readAsset(ctx, id);
+    return JSON.stringify({ id: asset.id, owner: asset.owner });
+}
+
 async function readAsset(ctx, id) {
     const bytes = await ctx.stub.getState(assetKey(id));
     requireTrade(bytes.length, 'Asset does not exist.');

@@ -30,6 +30,9 @@ function appFor(org, { contract, channel, peer }, port) {
     }
     app.get('/api/assets', async (req, res) => res.json(await read('ListAssets', [])));
     app.get('/api/assets/:id', async (req, res) => res.json(await read('ReadAsset', [req.params.id])));
+    app.get('/api/assets/:id/owner', async (req, res) => {
+        res.json(await read('ReadOwner', [req.params.id]));
+    });
     app.get('/api/assets/:id/terms', async (req, res) => res.json(await read('ReadMyTerms', [req.params.id])));
     app.post('/api/assets', async (req, res) => {
         const { id, description } = req.body || {};
