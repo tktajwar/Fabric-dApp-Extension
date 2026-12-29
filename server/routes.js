@@ -5,6 +5,18 @@ const path = require('node:path');
 const { CommitError } = require('@hyperledger/fabric-gateway');
 const decoder = new TextDecoder();
 
+const CATEGORIES = ['Machinery', 'Electronics', 'RawMaterial'];
+const STATUSES = ['LISTED', 'CANCELLED', 'SETTLED'];
+
+// Filters run on the list returned by the chaincode, so every desk sees the same results.
+function applyFilters(assets, query) {
+    const id = typeof query.id === 'string' ? query.id.trim().toUpperCase() : '';
+    return assets.filter(asset =>
+        (!id || asset.id.toUpperCase().includes(id)) &&
+        (!query.category || asset.category === query.category) &&
+        (!query.status || asset.status === query.status));
+}
+
 function appFor(org, { contract, channel, peer }, port) {
     const app = express();
     // Each local port has a fixed identity. Never accept an MSP choice from a form.
@@ -28,19 +40,47 @@ function appFor(org, { contract, channel, peer }, port) {
             arguments: args, endorsingOrganizations: [org]
         })));
     }
-    app.get('/api/assets', async (req, res) => res.json(await read('ListAssets', [])));
+    app.get('/api/assets', async (req, res) => {
+        const { category, status } = req.query;
+        if (category !== undefined && !CATEGORIES.includes(category)) {
+            return res.status(400).json({ error: 'Choose a valid category filter.' });
+        }
+        if (status !== undefined && !STATUSES.includes(status)) {
+            return res.status(400).json({ error: 'Choose a valid status filter.' });
+        }
+        res.json(applyFilters(await read('ListAssets', []), req.query));
+    });
     app.get('/api/assets/:id', async (req, res) => res.json(await read('ReadAsset', [req.params.id])));
     app.get('/api/assets/:id/owner', async (req, res) => {
         res.json(await read('ReadOwner', [req.params.id]));
     });
+    app.get('/api/assets/:id/history', async (req, res) => {
+        res.json(await read('GetAssetHistory', [req.params.id]));
+    });
     app.get('/api/assets/:id/terms', async (req, res) => res.json(await read('ReadMyTerms', [req.params.id])));
     app.post('/api/assets', async (req, res) => {
-        const { id, description } = req.body || {};
+        const { id, description, category } = req.body || {};
         if (typeof id !== 'string' || typeof description !== 'string') {
             return res.status(400).json({ error: 'Enter an asset ID and description.' });
         }
-        await contract.submit('CreateAsset', { arguments: [id, description], endorsingOrganizations: [org] });
+        if (!CATEGORIES.includes(category)) {
+            return res.status(400).json({ error: 'Choose a valid category.' });
+        }
+        await contract.submit('CreateAsset', {
+            arguments: [id, description, category], endorsingOrganizations: [org]
+        });
         res.status(201).json({ message: 'Asset listed.' });
+    });
+    // Only Org1MSP can cancel. The chaincode enforces this, and this route just forwards the request.
+    app.post('/api/assets/:id/cancel', async (req, res) => {
+        const { cancelReason } = req.body || {};
+        if (typeof cancelReason !== 'string' || !cancelReason.trim() || cancelReason.length > 200) {
+            return res.status(400).json({ error: 'Enter a cancel reason of up to 200 characters.' });
+        }
+        await contract.submit('CancelListing', {
+            arguments: [req.params.id, cancelReason.trim()], endorsingOrganizations: [org]
+        });
+        res.json({ message: 'Listing cancelled.' });
     });
     app.post('/api/assets/:id/terms', async (req, res) => {
         const { price, code } = req.body || {};
