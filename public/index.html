@@ -27,7 +27,19 @@
       <summary>List a new asset</summary>
       <form id="create-form">
         <label>Asset ID<input name="id" placeholder="LOOM-01" required maxlength="32" pattern="[A-Z0-9][A-Z0-9\-]{0,31}"></label>
-        <label>Description<input name="description" placeholder="Handloom machine" required maxlength="100"></label>
+        <label>Description<input name="description"
+        placeholder="Handloom machine" required
+				 maxlength="100"></label>
+
+	<label>Category
+	  <select name="category" required>
+	    <option value="">Choose a category</option>
+	    <option value="Machinery">Machinery</option>
+	    <option value="Electronics">Electronics</option>
+	    <option value="RawMaterial">RawMaterial</option>
+	  </select>
+	</label>
+
         <button>List asset</button>
       </form>
     </details>
