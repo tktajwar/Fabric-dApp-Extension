@@ -5,6 +5,7 @@ const { KeyEndorsementPolicy } = require('fabric-shim');
 
 const SELLER = 'Org1MSP';
 const BUYER = 'Org2MSP';
+const CATEGORIES = ['Machinery', 'Electronics', 'RawMaterial'];
 
 function requireTrade(condition, message) {
     if (!condition) throw new Error('Trade: ' + message);
@@ -15,15 +16,14 @@ function assetKey(id) {
     return 'asset:' + id;
 }
 
-async function ReadOwner(ctx, id) {
-    const asset = await readAsset(ctx, id);
-    return JSON.stringify({ id: asset.id, owner: asset.owner });
-}
-
 async function readAsset(ctx, id) {
     const bytes = await ctx.stub.getState(assetKey(id));
     requireTrade(bytes.length, 'Asset does not exist.');
     return JSON.parse(bytes.toString());
+}
+
+function requireOpenListing(asset) {
+    requireTrade(asset.status === 'LISTED', 'This listing is not open for trading.');
 }
 
 function privateCollection(ctx) {
@@ -34,18 +34,34 @@ function privateCollection(ctx) {
 }
 
 class AssetTrading extends Contract {
-    async CreateAsset(ctx, id, description) {
+    async CreateAsset(ctx, id, description, category) {
         requireTrade(ctx.clientIdentity.getMSPID() === SELLER, 'Only Org1 can list assets.');
+        requireTrade(CATEGORIES.includes(category), 'Choose a valid category.');
         const key = assetKey(id);
         requireTrade(description.trim().length > 0 && description.length <= 100, 'Enter a description of 1–100 characters.');
         requireTrade(!(await ctx.stub.getState(key)).length, 'Asset ID already exists.');
-        const asset = { id, description: description.trim(), owner: SELLER, status: 'LISTED' };
+        const asset = {
+            id, description: description.trim(), owner: SELLER,
+            status: 'LISTED', category, cancelReason: ''
+        };
         await ctx.stub.putState(key, Buffer.from(JSON.stringify(asset)));
 
-        // Future updates to this public asset require a peer from each organization.
+        // Org1 alone endorses later changes to this asset, so the seller can cancel an unsold listing.
         const policy = new KeyEndorsementPolicy();
-        policy.addOrgs('PEER', SELLER, BUYER);
+        policy.addOrgs('PEER', SELLER);
         await ctx.stub.setStateValidationParameter(key, policy.getPolicy());
+    }
+
+    async CancelListing(ctx, id, cancelReason) {
+        requireTrade(ctx.clientIdentity.getMSPID() === SELLER, 'Only Org1 can cancel a listing.');
+        const asset = await readAsset(ctx, id);
+        requireTrade(asset.status === 'LISTED', 'Only unsold listings can be cancelled.');
+        const reason = typeof cancelReason === 'string' ? cancelReason.trim() : '';
+        requireTrade(reason.length >= 1 && reason.length <= 100, 'Enter a cancel reason of 1–100 characters.');
+        asset.status = 'CANCELLED';
+        asset.cancelReason = reason;
+        asset.transactionId = ctx.stub.getTxID();
+        await ctx.stub.putState(assetKey(id), Buffer.from(JSON.stringify(asset)));
     }
 
     async ListAssets(ctx) {
@@ -60,13 +76,16 @@ class AssetTrading extends Contract {
         return JSON.stringify(await readAsset(ctx, id));
     }
 
+    async ReadOwner(ctx, id) {
+        const asset = await readAsset(ctx, id);
+        return JSON.stringify({ id: asset.id, owner: asset.owner });
+    }
+
     async RecordTerms(ctx, id) {
         const collection = privateCollection(ctx);
         const asset = await readAsset(ctx, id);
-        requireTrade(asset.status === 'LISTED', 'This trade has already settled.');
+        requireOpenListing(asset);
 
-        // Both parties use the same random trade code, exchanged outside Fabric.
-        // The transient field never appears as a public transaction argument.
         const input = ctx.stub.getTransient().get('terms');
         requireTrade(input && input.length <= 256, 'Private terms are required.');
         const { price, code } = JSON.parse(input.toString());
@@ -84,9 +103,8 @@ class AssetTrading extends Contract {
 
     async SettleTrade(ctx, id) {
         const asset = await readAsset(ctx, id);
-        requireTrade(asset.status === 'LISTED', 'This trade has already settled.');
+        requireOpenListing(asset);
         requireTrade(ctx.clientIdentity.getMSPID() === asset.owner, 'Only the current owner can settle.');
-        // Both peers can verify hashes without reading the other peer's private data.
         const ask = await ctx.stub.getPrivateDataHash('_implicit_org_' + SELLER, id);
         const bid = await ctx.stub.getPrivateDataHash('_implicit_org_' + BUYER, id);
         requireTrade(ask && ask.length && bid && bid.length, 'Both organizations must record terms.');
