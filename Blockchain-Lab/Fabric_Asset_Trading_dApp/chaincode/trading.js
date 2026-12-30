@@ -97,7 +97,10 @@ class AssetTrading extends Contract {
             const asset = JSON.parse(entry.value.toString());
             history.push({
 		txId: entry.txId,
-		timestamp: new Date(entry.timestamp.seconds.low * 1000).toISOString(),
+		timestamp: new Date(
+                    Number(entry.timestamp.seconds.toString()) * 1000 +
+                    Number(entry.timestamp.nanos || 0) / 1e6
+                ).toISOString(),
 		owner: asset.owner,
 		status: asset.status,
 		category: asset.category,
