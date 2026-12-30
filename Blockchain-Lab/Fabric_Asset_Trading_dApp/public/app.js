@@ -52,6 +52,7 @@ function render() {
     byId('selected-id').textContent = item.id;
     byId('selected-state').textContent = item.status;
     byId('settlement').hidden = org !== 'Org1MSP' || item.status !== 'LISTED';
+    byId('cancel-button').hidden = org !== 'Org1MSP' || item.status !== 'LISTED';
     terms.hidden = item.status !== 'LISTED';
     byId('receipt').hidden = !item.transactionId;
     byId('receipt').textContent = item.transactionId ? 'Settlement transaction ' + item.transactionId : '';
@@ -67,7 +68,13 @@ function choose(id) {
 }
 
 async function refresh(preferred = selectedId) {
-    assets = await api('assets');
+    const query = new URLSearchParams();
+    for (const [key, id] of [['id', 'filter-id'], ['category', 'filter-category'], ['status', 'filter-status']]) {
+        const value = byId(id).value.trim();
+        if (value) query.set(key, value);
+    }
+    const suffix = query.toString() ? '?' + query : '';
+    assets = await api('assets' + suffix);
     choose(assets.some(item => item.id === preferred) ? preferred : assets[0]?.id);
 }
 
@@ -126,3 +133,35 @@ action(async () => {
     await refresh();
     byId('listing').open = seller && !assets.length;
 });
+
+byId('apply-filter').onclick = () => action(async () => { await refresh(); return 'Filter applied.'; });
+byId('clear-filter').onclick = () => {
+    for (const id of ['filter-id', 'filter-category', 'filter-status']) byId(id).value = '';
+    return action(async () => { await refresh(); return 'Filters cleared.'; });
+};
+
+byId('cancel-button').onclick = () => action(async () => {
+    const reason = prompt('Reason for cancelling this listing (max 100 characters):')?.trim();
+    if (!reason) throw new Error('A cancel reason is required.');
+    if (reason.length > 100) throw new Error('Cancel reason must be 100 characters or fewer.');
+    const result = await api('assets/' + selectedId + '/cancel', { cancelReason: reason });
+    await refresh(selectedId);
+    return result.message || 'Listing cancelled.';
+});
+
+byId('history-form').onsubmit = event => {
+    event.preventDefault();
+    const id = new FormData(event.currentTarget).get('id');
+    action(async () => {
+        const entries = await api('assets/' + encodeURIComponent(id) + '/history');
+        const body = byId('history');
+        body.replaceChildren();
+        for (const h of entries) {
+            const row = body.insertRow();
+            for (const value of [h.txId, h.timestamp, h.owner, h.status, h.category, h.cancelReason]) {
+                row.insertCell().textContent = value ?? '';
+            }
+        }
+        return entries.length + ' history entries loaded.';
+    });
+};

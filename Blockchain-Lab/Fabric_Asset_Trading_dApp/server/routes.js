@@ -7,14 +7,13 @@ const decoder = new TextDecoder();
 
 const CATEGORIES = ['Machinery', 'Electronics', 'RawMaterial'];
 const STATUSES = ['LISTED', 'CANCELLED', 'SETTLED'];
+const MAX_CANCEL_REASON = 100;
 
-// Filters run on the list returned by the chaincode, so every desk sees the same results.
-function applyFilters(assets, query) {
-    const id = typeof query.id === 'string' ? query.id.trim().toUpperCase() : '';
-    return assets.filter(asset =>
-        (!id || asset.id.toUpperCase().includes(id)) &&
-        (!query.category || asset.category === query.category) &&
-        (!query.status || asset.status === query.status));
+// Express 4 does not forward rejected promises from async handlers, so every route goes through this wrapper.
+const route = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function text(value) {
+    return typeof value === 'string' ? value : '';
 }
 
 function appFor(org, { contract, channel, peer }, port) {
@@ -41,20 +40,36 @@ function appFor(org, { contract, channel, peer }, port) {
         })));
     }
 
-    app.get('/api/assets', async (req, res) => {
-	res.json(await read('ListAssets', [
-            req.query.id || '', req.query.category || '', req.query.status || ''
-	]));
-    });
-    app.get('/api/assets/:id', async (req, res) => res.json(await read('ReadAsset', [req.params.id])));
-    app.get('/api/assets/:id/owner', async (req, res) => {
+    app.get('/api/assets', route(async (req, res) => {
+        const id = text(req.query.id).trim();
+        const category = text(req.query.category);
+        const status = text(req.query.status);
+        if (category && !CATEGORIES.includes(category)) {
+            return res.status(400).json({ error: 'Choose a valid category filter.' });
+        }
+        if (status && !STATUSES.includes(status)) {
+            return res.status(400).json({ error: 'Choose a valid status filter.' });
+        }
+        res.json(await read('ListAssets', [id, category, status]));
+    }));
+
+    app.get('/api/assets/:id', route(async (req, res) => {
+        res.json(await read('ReadAsset', [req.params.id]));
+    }));
+
+    app.get('/api/assets/:id/owner', route(async (req, res) => {
         res.json(await read('ReadOwner', [req.params.id]));
-    });
-    app.get('/api/assets/:id/history', async (req, res) => {
+    }));
+
+    app.get('/api/assets/:id/history', route(async (req, res) => {
         res.json(await read('GetAssetHistory', [req.params.id]));
-    });
-    app.get('/api/assets/:id/terms', async (req, res) => res.json(await read('ReadMyTerms', [req.params.id])));
-    app.post('/api/assets', async (req, res) => {
+    }));
+
+    app.get('/api/assets/:id/terms', route(async (req, res) => {
+        res.json(await read('ReadMyTerms', [req.params.id]));
+    }));
+
+    app.post('/api/assets', route(async (req, res) => {
         const { id, description, category } = req.body || {};
         if (typeof id !== 'string' || typeof description !== 'string') {
             return res.status(400).json({ error: 'Enter an asset ID and description.' });
@@ -66,19 +81,22 @@ function appFor(org, { contract, channel, peer }, port) {
             arguments: [id, description, category], endorsingOrganizations: [org]
         });
         res.status(201).json({ message: 'Asset listed.' });
-    });
+    }));
+
     // Only Org1MSP can cancel. The chaincode enforces this, and this route just forwards the request.
-    app.post('/api/assets/:id/cancel', async (req, res) => {
+    app.post('/api/assets/:id/cancel', route(async (req, res) => {
         const { cancelReason } = req.body || {};
-        if (typeof cancelReason !== 'string' || !cancelReason.trim() || cancelReason.length > 200) {
-            return res.status(400).json({ error: 'Enter a cancel reason of up to 200 characters.' });
+        const reason = typeof cancelReason === 'string' ? cancelReason.trim() : '';
+        if (!reason || reason.length > MAX_CANCEL_REASON) {
+            return res.status(400).json({ error: 'Enter a cancel reason of 1–100 characters.' });
         }
         await contract.submit('CancelListing', {
-            arguments: [req.params.id, cancelReason.trim()], endorsingOrganizations: [org]
+            arguments: [req.params.id, reason], endorsingOrganizations: [org]
         });
         res.json({ message: 'Listing cancelled.' });
-    });
-    app.post('/api/assets/:id/terms', async (req, res) => {
+    }));
+
+    app.post('/api/assets/:id/terms', route(async (req, res) => {
         const { price, code } = req.body || {};
         await contract.submit('RecordTerms', {
             arguments: [req.params.id],
@@ -86,13 +104,15 @@ function appFor(org, { contract, channel, peer }, port) {
             endorsingOrganizations: [org]
         });
         res.json({ message: 'Your organization’s terms were committed.' });
-    });
-    app.post('/api/assets/:id/settle', async (req, res) => {
+    }));
+
+    app.post('/api/assets/:id/settle', route(async (req, res) => {
         await contract.submit('SettleTrade', {
             arguments: [req.params.id], endorsingOrganizations: ['Org1MSP', 'Org2MSP']
         });
         res.json({ message: 'Ownership transferred to Org2.' });
-    });
+    }));
+
     app.use((err, req, res, next) => {
         const details = [err.message];
         if (Array.isArray(err.details)) details.push(...err.details.map(detail => detail.message));
@@ -101,8 +121,11 @@ function appFor(org, { contract, channel, peer }, port) {
         if (err instanceof CommitError) return res.status(409).json({ error: 'Commit rejected. Refresh before retrying.' });
         if (err.status === 400 || err.status === 413) return res.status(err.status).json({ error: 'Invalid request body.' });
         console.error('Fabric request failed:', err.name, err.code);
+	console.error('Fabric request failed:', err.name, err.code,
+		      Array.isArray(err.details) ? err.details.map(d => d.message).join(' | ') : err.message);
         res.status(503).json({ error: 'Could not confirm the Fabric result. Check the network and refresh before retrying.' });
     });
+
     return app;
 }
 
