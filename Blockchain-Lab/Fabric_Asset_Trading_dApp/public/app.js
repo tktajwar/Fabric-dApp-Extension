@@ -56,6 +56,9 @@ function render() {
     terms.hidden = item.status !== 'LISTED';
     byId('receipt').hidden = !item.transactionId;
     byId('receipt').textContent = item.transactionId ? 'Settlement transaction ' + item.transactionId : '';
+    byId('history-rows').replaceChildren();
+    byId('history-table').hidden = true;
+    byId('history-message').textContent = 'Select View history to load the public ledger history.';
 }
 
 function choose(id) {
@@ -149,19 +152,25 @@ byId('cancel-button').onclick = () => action(async () => {
     return result.message || 'Listing cancelled.';
 });
 
-byId('history-form').onsubmit = event => {
-    event.preventDefault();
-    const id = new FormData(event.currentTarget).get('id');
-    action(async () => {
-        const entries = await api('assets/' + encodeURIComponent(id) + '/history');
-        const body = byId('history');
-        body.replaceChildren();
-        for (const h of entries) {
-            const row = body.insertRow();
-            for (const value of [h.txId, h.timestamp, h.owner, h.status, h.category, h.cancelReason]) {
-                row.insertCell().textContent = value ?? '';
-            }
-        }
-        return entries.length + ' history entries loaded.';
-    });
-};
+byId('history-button').onclick = () => action(async () => {
+    if (!selectedId) throw new Error('Select an asset first.');
+    const history = await api('assets/' + encodeURIComponent(selectedId) + '/history');
+    const rows = byId('history-rows');
+    rows.replaceChildren();
+    for (const event of history) {
+        const row = rows.insertRow();
+        for (const value of [
+            event.timestamp ? new Date(event.timestamp).toLocaleString() : '—',
+            event.txId || '—',
+            event.owner || '—',
+            event.status || '—',
+            event.category || '—',
+            event.cancelReason || '—'
+        ]) row.insertCell().textContent = value;
+    }
+    byId('history-table').hidden = history.length === 0;
+    byId('history-message').textContent = history.length
+        ? history.length + ' public state change' + (history.length === 1 ? '' : 's') + ', oldest first. Private prices and trade codes are not included.'
+        : 'No public state history was returned.';
+    return 'Audit history loaded.';
+});

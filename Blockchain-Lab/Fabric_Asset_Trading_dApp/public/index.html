@@ -66,6 +66,20 @@
     <section id="trade" hidden>
       <div class="section-head"><h2 id="selected-id"></h2><span id="selected-state"></span></div>
       <p id="receipt" hidden></p>
+      <section id="history-panel" aria-labelledby="history-heading">
+        <div class="section-head">
+          <h3 id="history-heading">Asset audit history</h3>
+          <button type="button" id="history-button" class="secondary">View history</button>
+        </div>
+        <p id="history-message" role="status" aria-live="polite">Select an asset and choose View history.</p>
+        <div class="scroll">
+          <table id="history-table" hidden>
+            <caption class="sr">Chronological public state history for the selected asset</caption>
+            <thead><tr><th>Timestamp</th><th>Transaction ID</th><th>Owner</th><th>Status</th><th>Category</th><th>Cancel reason</th></tr></thead>
+            <tbody id="history-rows"></tbody>
+          </table>
+        </div>
+      </section>
       <div class="desk-grid">
         <div>
           <h3>Private price agreement</h3>
