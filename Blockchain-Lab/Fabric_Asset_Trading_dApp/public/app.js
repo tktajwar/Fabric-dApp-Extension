@@ -42,7 +42,7 @@ function render() {
         select.textContent = item.id;
         select.onclick = () => choose(item.id);
         row.insertCell().append(select);
-        for (const value of [item.description, item.owner, item.status]) row.insertCell().textContent = value;
+        for (const value of [item.description, item.category, item.owner, item.status]) row.insertCell().textContent = value;
         row.classList.toggle('selected', item.id === selectedId);
     }
     byId('empty').hidden = assets.length > 0;
@@ -67,9 +67,35 @@ function choose(id) {
 }
 
 async function refresh(preferred = selectedId) {
-    assets = await api('assets');
+    const params = new URLSearchParams();
+    const id = byId('filter-id').value.trim();
+    const category = byId('filter-category').value;
+    const status = byId('filter-status').value;
+
+    if (id) params.set('id', id);
+    if (category) params.set('category', category);
+    if (status) params.set('status', status);
+
+    const query = params.toString();
+    assets = await api('assets' + (query ? '?' + query : ''));
     choose(assets.some(item => item.id === preferred) ? preferred : assets[0]?.id);
 }
+
+byId('filter-form').onsubmit = event => {
+    event.preventDefault();
+    action(async () => {
+        await refresh();
+        return 'Filters applied.';
+    });
+};
+
+byId('clear-filters').onclick = () => action(async () => {
+    byId('filter-id').value = '';
+    byId('filter-category').value = '';
+    byId('filter-status').value = '';
+    await refresh();
+    return 'Filters cleared.';
+});
 
 byId('refresh').onclick = () => action(async () => { await refresh(); return 'Ledger refreshed.'; });
 byId('create-form').onsubmit = event => {

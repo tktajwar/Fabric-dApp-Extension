@@ -16,9 +16,34 @@
     <p id="message" role="status" aria-live="polite"></p>
     <section class="ledger">
       <div class="section-head"><h2>Shared ledger</h2><button id="refresh" class="secondary">Refresh ledger</button></div>
+      <form id="filter-form" class="filters">
+        <label>Search Asset ID
+          <input id="filter-id" type="search" placeholder="e.g. LOOM">
+        </label>
+        <label>Category
+          <select id="filter-category">
+            <option value="">All categories</option>
+            <option value="Machinery">Machinery</option>
+            <option value="Electronics">Electronics</option>
+            <option value="RawMaterial">RawMaterial</option>
+          </select>
+        </label>
+        <label>Status
+          <select id="filter-status">
+            <option value="">All statuses</option>
+            <option value="LISTED">LISTED</option>
+            <option value="CANCELLED">CANCELLED</option>
+            <option value="SETTLED">SETTLED</option>
+          </select>
+        </label>
+        <div class="filter-actions">
+          <button type="submit">Apply filters</button>
+          <button type="button" id="clear-filters" class="secondary">Clear</button>
+        </div>
+      </form>
       <div class="scroll"><table>
         <caption class="sr">Select an asset to trade</caption>
-        <thead><tr><th>Asset ID</th><th>Description</th><th>Owner</th><th>Status</th></tr></thead>
+        <thead><tr><th>Asset ID</th><th>Description</th><th>Category</th><th>Owner</th><th>Status</th></tr></thead>
         <tbody id="assets"></tbody>
       </table></div>
       <p id="empty" hidden>No assets yet. List one from the Org1 seller desk.</p>

@@ -33,3 +33,8 @@ summary { cursor: pointer; font-weight: 650; }
 #message.error { background: #fff1e9; border-color: #a74928; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 640px) { .desk-grid { grid-template-columns: 1fr; } .bar, main, section, details { padding: 14px; } }
+
+.filters { display: grid; grid-template-columns: 1.5fr 1fr 1fr auto; align-items: end; gap: 12px; max-width: none; }
+.filters select { width: 100%; font: inherit; border: 1px solid #abbcb4; border-radius: 4px; padding: 9px; background: white; }
+.filter-actions { display: flex; gap: 8px; }
+@media (max-width: 640px) { .filters { grid-template-columns: 1fr; } .filter-actions { flex-wrap: wrap; } }
